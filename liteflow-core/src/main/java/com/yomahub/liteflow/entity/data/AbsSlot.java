@@ -7,36 +7,43 @@
  */
 package com.yomahub.liteflow.entity.data;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.Iterator;
-import java.util.concurrent.ConcurrentHashMap;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.util.Iterator;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
+/**
+ * Slot的抽象类实现
+ * @author Bryan.Zhang
+ */
 @SuppressWarnings("unchecked")
-public abstract class AbsSlot implements Slot{
+public abstract class AbsSlot implements Slot {
 
 	private static final Logger LOG = LoggerFactory.getLogger(Slot.class);
 
-	private final String REQUEST = "request";
+	private static final String REQUEST = "_request";
 
-	private final String RESPONSE = "response";
+	private static final String RESPONSE = "_response";
 
-	private final String CHAINNAME = "chain_name";
+	private static final String CHAINNAME = "_chain_name";
 
-	private final String COND_NODE_PREFIX = "cond_";
+	private static final String COND_NODE_PREFIX = "_cond_";
 
-	private final String NODE_INPUT_PREFIX = "input_";
+	private static final String NODE_INPUT_PREFIX = "_input_";
 
-	private final String NODE_OUTPUT_PREFIX = "output_";
+	private static final String NODE_OUTPUT_PREFIX = "_output_";
 
-	private final String CHAIN_REQ_PREFIX = "chain_req_";
+	private static final String CHAIN_REQ_PREFIX = "_chain_req_";
 
-	private final String REQUEST_ID = "req_id";
+	private static final String REQUEST_ID = "_req_id";
 
-	private Deque<CmpStep> executeSteps = new ArrayDeque<CmpStep>();
+	private static final String EXCEPTION = "_exception";
+
+	private static final String PRIVATE_DELIVERY_PREFIX = "_private_d_";
+
+	private final Queue<CmpStep> executeSteps = new ConcurrentLinkedQueue<>();
 
 	protected ConcurrentHashMap<String, Object> dataMap = new ConcurrentHashMap<String, Object>();
 
@@ -88,6 +95,30 @@ public abstract class AbsSlot implements Slot{
 		dataMap.put(key, t);
 	}
 
+	public <T> void setPrivateDeliveryData(String nodeId, T t){
+		String privateDKey = PRIVATE_DELIVERY_PREFIX + nodeId;
+		synchronized (this){
+			if (dataMap.containsKey(privateDKey)){
+				Queue<T> queue = (Queue<T>) dataMap.get(privateDKey);
+				queue.add(t);
+			}else{
+				Queue<T> queue = new ConcurrentLinkedQueue<>();
+				queue.add(t);
+				this.setData(privateDKey, queue);
+			}
+		}
+	}
+
+	public <T> T getPrivateDeliveryData(String nodeId){
+		String privateDKey = PRIVATE_DELIVERY_PREFIX + nodeId;
+		if(dataMap.containsKey(privateDKey)){
+			Queue<T> queue = (Queue<T>) dataMap.get(privateDKey);
+			return queue.poll();
+		}else{
+			return null;
+		}
+	}
+
 	public <T> void setCondResult(String key, T t){
 		dataMap.put(COND_NODE_PREFIX + key, t);
 	}
@@ -105,15 +136,10 @@ public abstract class AbsSlot implements Slot{
 	}
 
 	public void addStep(CmpStep step){
-		CmpStep lastStep = this.executeSteps.peekLast();
-		if(lastStep != null && lastStep.equals(step)) {
-			lastStep.setStepType(CmpStepType.SINGLE);
-		}else {
-			this.executeSteps.add(step);
-		}
+		this.executeSteps.add(step);
 	}
 
-	public void printStep(){
+	public String printStep(){
 		StringBuffer str = new StringBuffer();
 		CmpStep cmpStep = null;
 		for (Iterator<CmpStep> it = executeSteps.iterator(); it.hasNext();) {
@@ -123,7 +149,8 @@ public abstract class AbsSlot implements Slot{
 				str.append("==>");
 			}
 		}
-		LOG.info("[{}]:CHAIN_NAME[{}]\n{}",getRequestId(),this.getChainName(),str.toString());
+		LOG.info("[{}]:CHAIN_NAME[{}]\n{}",getRequestId(),this.getChainName(), str);
+		return str.toString();
 	}
 
 	@Override
@@ -136,7 +163,17 @@ public abstract class AbsSlot implements Slot{
 		return (String)dataMap.get(REQUEST_ID);
 	}
 
-	public Deque<CmpStep> getExecuteSteps() {
+	public Queue<CmpStep> getExecuteSteps() {
 		return executeSteps;
+	}
+
+	@Override
+	public Exception getException() {
+		return (Exception) this.dataMap.get(EXCEPTION);
+	}
+
+	@Override
+	public void setException(Exception e) {
+		this.dataMap.put(EXCEPTION, e);
 	}
 }

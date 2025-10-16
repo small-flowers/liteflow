@@ -7,59 +7,98 @@
  */
 package com.yomahub.liteflow.core;
 
-import com.yomahub.liteflow.entity.flow.Executable;
-import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.time.StopWatch;
+import cn.hutool.core.date.StopWatch;
+import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
+import com.alibaba.ttl.TransmittableThreadLocal;
+import com.yomahub.liteflow.enums.NodeTypeEnum;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 
-import com.yomahub.liteflow.entity.flow.Node;
 import com.yomahub.liteflow.entity.data.CmpStep;
 import com.yomahub.liteflow.entity.data.CmpStepType;
 import com.yomahub.liteflow.entity.data.DataBus;
 import com.yomahub.liteflow.entity.data.Slot;
+import com.yomahub.liteflow.entity.flow.Executable;
+import com.yomahub.liteflow.entity.flow.Node;
 import com.yomahub.liteflow.entity.monitor.CompStatistics;
 import com.yomahub.liteflow.flow.FlowBus;
 import com.yomahub.liteflow.monitor.MonitorBus;
+import com.yomahub.liteflow.spring.ComponentScanner;
 
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * 普通组件抽象类
+ * @author Bryan.Zhang
+ */
 public abstract class NodeComponent {
 
 	private static final Logger LOG = LoggerFactory.getLogger(NodeComponent.class);
 
-	private InheritableThreadLocal<Integer> slotIndexTL = new InheritableThreadLocal<Integer>();
+	private final TransmittableThreadLocal<Integer> slotIndexTL = new TransmittableThreadLocal<>();
+
+	@Autowired(required = false)
+	private MonitorBus monitorBus;
 
 	private String nodeId;
 
+	private String name;
+
+	private String tag;
+
+	private Map<String, Executable> condNodeMap;
+
+	private NodeTypeEnum type;
+
+	//这是自己的实例，取代this
+	//为何要设置这个，用this不行么，因为如果有aop去切的话，this在spring的aop里是切不到的。self对象有可能是代理过的对象
+	private NodeComponent self;
+
+	//重试次数
+	private int retryCount = 0;
+
+	//在目标异常抛出时才重试
+	private Class<? extends Exception>[] retryForExceptions = new Class[]{Exception.class};
+
 	//是否结束整个流程，这个只对串行流程有效，并行流程无效
-	private InheritableThreadLocal<Boolean> isEndTL = new InheritableThreadLocal<>();
+	private final TransmittableThreadLocal<Boolean> isEndTL = new TransmittableThreadLocal<>();
 
 	public void execute() throws Exception{
 		Slot slot = this.getSlot();
 		LOG.info("[{}]:[O]start component[{}] execution",slot.getRequestId(),this.getClass().getSimpleName());
-		slot.addStep(new CmpStep(nodeId, CmpStepType.START));
+		slot.addStep(new CmpStep(nodeId, name, CmpStepType.SINGLE));
 		StopWatch stopWatch = new StopWatch();
 		stopWatch.start();
 
-		process();
+		// process前置处理
+		if (ObjectUtil.isNotNull(ComponentScanner.cmpAroundAspect)) {
+			ComponentScanner.cmpAroundAspect.beforeProcess(this.getNodeId(), slot);
+		}
+
+		self.process();
+
+		// process后置处理
+		if (ObjectUtil.isNotNull(ComponentScanner.cmpAroundAspect)) {
+			ComponentScanner.cmpAroundAspect.afterProcess(this.getNodeId(), slot);
+		}
 
 		stopWatch.stop();
-		long timeSpent = stopWatch.getTime();
+		
+		final long timeSpent = stopWatch.getTotalTimeMillis();
+		// 性能统计
+		if (ObjectUtil.isNotNull(monitorBus)) {
+			CompStatistics statistics = new CompStatistics(this.getClass().getSimpleName(), timeSpent);
+			monitorBus.addStatistics(statistics);
+		}
 
-		slot.addStep(new CmpStep(nodeId, CmpStepType.END));
-
-		//性能统计
-		CompStatistics statistics = new CompStatistics();
-		statistics.setComponentClazzName(this.getClass().getSimpleName());
-		statistics.setTimeSpent(timeSpent);
-		MonitorBus.load().addStatistics(statistics);
-
-
-		if(this instanceof NodeCondComponent){
+		if (this instanceof NodeCondComponent) {
 			String condNodeId = slot.getCondResult(this.getClass().getName());
-			if(StringUtils.isNotBlank(condNodeId)){
-				Node thisNode = FlowBus.getNode(nodeId);
-				Executable condExecutor = thisNode.getCondNode(condNodeId);
-				if(condExecutor != null){
+			if (StrUtil.isNotBlank(condNodeId)) {
+				Executable condExecutor = condNodeMap.get(condNodeId);
+				if (ObjectUtil.isNotNull(condExecutor)) {
 					condExecutor.execute(slotIndexTL.get());
 				}
 			}
@@ -92,17 +131,14 @@ public abstract class NodeComponent {
 	 */
 	public boolean isEnd() {
 		Boolean isEnd = isEndTL.get();
-		if(isEnd == null){
+		if(ObjectUtil.isNull(isEnd)){
 			return false;
-		}else{
+		} else {
 			return isEndTL.get();
 		}
 	}
 
-	/**
-	 * 设置是否结束整个流程
-	 * @param isEnd
-	 */
+	//设置是否结束整个流程
 	public void setIsEnd(boolean isEnd){
 		this.isEndTL.set(isEnd);
 	}
@@ -134,5 +170,69 @@ public abstract class NodeComponent {
 
 	public void setNodeId(String nodeId) {
 		this.nodeId = nodeId;
+	}
+
+	public NodeComponent getSelf() {
+		return self;
+	}
+
+	public void setSelf(NodeComponent self) {
+		this.self = self;
+	}
+
+	public String getName() {
+		return name;
+	}
+
+	public void setName(String name) {
+		this.name = name;
+	}
+
+	public NodeTypeEnum getType() {
+		return type;
+	}
+
+	public void setType(NodeTypeEnum type) {
+		this.type = type;
+	}
+
+	public <T> void sendPrivateDeliveryData(String nodeId, T t){
+		this.getSlot().setPrivateDeliveryData(nodeId, t);
+	}
+
+	public <T> T getPrivateDeliveryData(){
+		return this.getSlot().getPrivateDeliveryData(this.getNodeId());
+	}
+
+	public int getRetryCount() {
+		return retryCount;
+	}
+
+	public void setRetryCount(int retryCount) {
+		this.retryCount = retryCount;
+	}
+
+	public Class<? extends Exception>[] getRetryForExceptions() {
+		return retryForExceptions;
+	}
+
+	public void setRetryForExceptions(Class<? extends Exception>[] retryForExceptions) {
+		this.retryForExceptions = retryForExceptions;
+	}
+
+	public String getTag() {
+		return tag;
+	}
+
+	public void setTag(String tag) {
+		this.tag = tag;
+	}
+
+	public Map<String, Executable> getCondNodeMap() {
+		return condNodeMap;
+	}
+
+	public void setCondNodeMap(Map<String, Executable> condNodeMap) {
+		this.condNodeMap = condNodeMap;
 	}
 }

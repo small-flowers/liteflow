@@ -11,35 +11,47 @@ import java.text.MessageFormat;
 import java.util.HashMap;
 import java.util.Map;
 
+import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
 import com.yomahub.liteflow.core.NodeComponent;
 import com.yomahub.liteflow.entity.data.DataBus;
 import com.yomahub.liteflow.entity.data.Slot;
 import com.yomahub.liteflow.enums.ExecuteTypeEnum;
+import com.yomahub.liteflow.enums.NodeTypeEnum;
 import com.yomahub.liteflow.exception.ChainEndException;
 import com.yomahub.liteflow.exception.FlowSystemException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public class Node implements Executable{
+/**
+ * Node节点，实现可执行器
+ * @author Bryan.Zhang
+ */
+public class Node implements Executable,Cloneable{
 
 	private static final Logger LOG = LoggerFactory.getLogger(Node.class);
 
 	private String id;
 
-	private String clazz;
+	private String name;
+
+	private String tag;
+
+	private NodeTypeEnum type;
 
 	private NodeComponent instance;
 
-	private Map<String, Executable> condNodeMap = new HashMap<String, Executable>();
+	private final Map<String, Executable> condNodeMap = new HashMap<>();
 
 	public Node(){
 
 	}
 
-	public Node(String id, String clazz, NodeComponent instance) {
-		this.id = id;
-		this.clazz = clazz;
+	public Node(NodeComponent instance) {
+		this.id = instance.getNodeId();
+		this.name = instance.getName();
 		this.instance = instance;
+		this.type = instance.getType();
 	}
 
 	public String getId() {
@@ -50,12 +62,20 @@ public class Node implements Executable{
 		this.id = id;
 	}
 
-	public String getClazz() {
-		return clazz;
+	public String getName() {
+		return name;
 	}
 
-	public void setClazz(String clazz) {
-		this.clazz = clazz;
+	public void setName(String name) {
+		this.name = name;
+	}
+
+	public NodeTypeEnum getType() {
+		return type;
+	}
+
+	public void setType(NodeTypeEnum type) {
+		this.type = type;
 	}
 
 	public NodeComponent getInstance() {
@@ -74,39 +94,61 @@ public class Node implements Executable{
 		this.condNodeMap.put(nodeId, condNode);
 	}
 
+	//node的执行主要逻辑
+	//所有的可执行节点，其实最终都会落到node上来，因为chain中包含的也是node
 	@Override
 	public void execute(Integer slotIndex) throws Exception {
-		if(instance == null){
+		if (ObjectUtil.isNull(instance)) {
 			throw new FlowSystemException("there is no instance for node id " + id);
 		}
+		//每次执行node前，把分配的slot index信息放入threadLocal里
 		instance.setSlotIndex(slotIndex);
 		Slot slot = DataBus.getSlot(slotIndex);
 
 		try{
-			if(instance.isAccess()){
+			//判断是否可执行，所以isAccess经常作为一个组件进入的实际判断要素，用作检查slot里的参数的完备性
+			if (instance.isAccess()) {
 
+				//把tag和condNodeMap赋给NodeComponent
+				//这里为什么要这么做？因为tag和condNodeMap从某种意义上来说是属于某个chain本身范围，并非全局的
+				instance.setTag(tag);
+				instance.setCondNodeMap(condNodeMap);
+
+				//执行业务逻辑的主要入口
 				instance.execute();
 
-				if(instance.isEnd()){
-					LOG.info("[{}]:component[{}] lead the chain to end",slot.getRequestId(),instance.getClass().getSimpleName());
-					throw new ChainEndException("component lead the chain to end");
+				//如果组件覆盖了isEnd方法，或者在在逻辑中主要调用了setEnd(true)的话，流程就会立马结束
+				if (instance.isEnd()) {
+					String errorInfo = StrUtil.format("[{}]:component[{}] lead the chain to end",slot.getRequestId(),instance.getClass().getSimpleName());
+					throw new ChainEndException(errorInfo);
 				}
-			}else{
+			} else {
 				LOG.info("[{}]:[X]skip component[{}] execution",slot.getRequestId(),instance.getClass().getSimpleName());
 			}
-		}catch (Exception e){
-			if(instance.isContinueOnError()){
+		} catch (Exception e) {
+			//如果组件覆盖了isContinueOnError方法，返回为true，那即便出了异常，也会继续流程
+			if (instance.isContinueOnError()) {
 				String errorMsg = MessageFormat.format("[{0}]:component[{1}] cause error,but flow is still go on", slot.getRequestId(),id);
 				LOG.error(errorMsg,e);
-			}else{
-				String errorMsg = MessageFormat.format("[{0}]:component[{1}] cause error",slot.getRequestId(),id);
+			} else {
+				String errorMsg = MessageFormat.format("[{0}]:component[{1}] cause error,error:{2}",slot.getRequestId(),id,e.getMessage());
 				LOG.error(errorMsg,e);
 				throw e;
 			}
-		}finally {
+		} finally {
+			//移除threadLocal里的信息
 			instance.removeSlotIndex();
 			instance.removeIsEnd();
 		}
+	}
+
+	@Override
+	protected Object clone() throws CloneNotSupportedException {
+		return super.clone();
+	}
+
+	public Node copy() throws Exception{
+		return (Node) this.clone();
 	}
 
 	@Override
@@ -117,5 +159,13 @@ public class Node implements Executable{
 	@Override
 	public String getExecuteName() {
 		return id;
+	}
+
+	public String getTag() {
+		return tag;
+	}
+
+	public void setTag(String tag) {
+		this.tag = tag;
 	}
 }

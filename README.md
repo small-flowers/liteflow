@@ -1,16 +1,43 @@
-## 概述
-liteFlow是一个轻量，快速的组件式流程引擎框架，组件编排，帮助解耦业务代码，让每一个业务片段都是一个组件，并支持热加载规则配置，实现即时修改。
+<p align="center">
+<a href="http://yomahub.com/liteflow/">
+    <img width="500" src="static/img/logo-main.png" alt="logo">
+</a>
+</p>
 
-## 详细文档请点击：[中文文档](https://bryan31.gitee.io/liteflow)
+<h3>Your star is my motivation to keep going. If you like LiteFlow, please help me with a star in the upper right corner.</h3>
 
-## 特性
-* 提供本地xml的流程配置
-* 支持zookeeper流程配置，即时推送修改内容
-* 能自由扩展配置源，提供扩展接口
-* 支持springboot的自动装配
-* 提供串行和并行2种模式
-* 消除组件之间参数传递，引入数据总线概念
-* 数据槽高并发隔离机制
-* 提供无级嵌套条件节点的模式
-* 自带简单的监控，能够知道每个组件的运行耗时排行
+## Overview
+liteFlow is a lightweight , fast component-based process engine framework / rules engine , component orchestration , component reuse , to help decouple business code , so that each business fragment is an elegant component , and support hot-loading rule configuration , to achieve on-the-fly modification .
 
+## Project home page please click：[HOME PAGE](http://yomahub.com/liteflow)
+## Example projects, please click：[EXAMPLE](https://gitee.com/bryan31/liteflow-example)
+
+## Feature
+* decoupled orchestration of complex business, providing a unified implementation for all components
+* based on the rule file to orchestrate the process, support xml, json, yml three types of rule file writing method
+* framework provides a local file configuration source, zk configuration source implementation
+* framework to provide custom configuration source , just implement an interface , you can load the configuration source from anywhere
+* support for SpringBoot auto-assembly, but also supports Spring configuration and non-Spring projects
+* provide serial and parallel 2 modes , providing common common expression statements
+* scripting language nodes can be defined, supporting both QLExpress and Groovy scripts, scripting language supports instant hot changes
+* Components can support retry, each component can be customized with retry configuration and specified exceptions
+* Explicit subprocess mode with no level of nesting, implicit subprocess mode
+* Data slot isolation mechanism, context independent and stable under multiple concurrency
+* Very low loss to the system, can be stable in the core business of large-scale microservices
+* Simple monitoring to know the running time ranking of each component
+
+## Gitee Star Chart
+[![Giteye chart](https://chart.giteye.net/gitee/dromara/liteFlow/3NHPVWVK.png)](https://giteye.net/chart/3NHPVWVK)
+
+## List of Contributors
+[![Giteye chart](https://chart.giteye.net/gitee/dromara/liteFlow/DHU59WRM.png)](https://giteye.net/chart/DHU59WRM)
+
+**WECHAT OFFICIAL ACCOUNT**
+
+Since the community group is over 200 people, you need to be invited to join the group. Follow the WECHAT OFFICIAL ACCOUNT and click `Personal WeChat` to add me, I can invite you into the group
+
+![offIical-wx](static/img/offical-wx.jpg)
+
+Open source is not easy, please sponsor LiteFlow if you support it
+
+<img src="static/img/zanshang.jpeg" alt="zanshang" width="258" />
